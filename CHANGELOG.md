@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-09
+
+### Added
+
+- Support for updating task due dates. (#146)
+- Structured results from note, integration, and approval tools. (#144)
+
+### Fixed
+
+- `/tasks` prefers the active session folder when choosing a default project and preserves saved filters. (#147)
+- Task reads now show scheduled dates. (#145)
+- Concurrent updates to the same task are serialized. (#143)
+- Successful changes are no longer reported as failures when follow-up reads fail. (#141)
+
 ## [0.9.1] - 2026-10-22
 
 ### Fixed
