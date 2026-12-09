@@ -1,6 +1,6 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ProjectSummary, TaskDetail, TaskSummary } from "@/domain/task";
 import {
@@ -13,6 +13,7 @@ import {
   openSelectedTaskDetail,
   openTaskDetailHub,
   registerCommands,
+  resolveDefaultProjectFromRepo,
   resolveDefaultTaskBrowseFilterState,
   resolveRequestedTaskId,
   showTaskBrowseFilterMode,
@@ -1047,6 +1048,38 @@ describe("resolveRequestedTaskId", () => {
 
   it("falls back to current task id when args are empty", () => {
     expect(resolveRequestedTaskId("   ", "task-current")).toBe("task-current");
+  });
+});
+
+describe("resolveDefaultProjectFromRepo", () => {
+  const folderProject = createProjectSummary({ id: "proj-folder", name: "drewcraddock.com" });
+  const remoteProject = createProjectSummary({ id: "proj-remote", name: "drewcraddock-website" });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    { scenario: "only the folder matches", projects: [folderProject], expected: folderProject },
+    {
+      scenario: "both names match",
+      projects: [remoteProject, folderProject],
+      expected: folderProject,
+    },
+    { scenario: "only the remote matches", projects: [remoteProject], expected: remoteProject },
+  ])("selects the expected project when $scenario", async ({ projects, expected }) => {
+    vi.spyOn(process, "cwd").mockReturnValue("/checkouts/drewcraddock.com");
+    const taskService = {
+      listProjects: vi.fn().mockResolvedValue(projects),
+    } as unknown as TaskService;
+    const resolveRepository = vi.fn().mockResolvedValue({
+      kind: "resolved",
+      repository: { targetRef: "itscratic/drewcraddock-website" },
+    });
+
+    expect(await resolveDefaultProjectFromRepo(taskService, { resolveRepository })).toEqual({
+      projectId: expected.id,
+      projectName: expected.name,
+    });
+    expect(resolveRepository).toHaveBeenCalledTimes(expected === folderProject ? 0 : 1);
   });
 });
 

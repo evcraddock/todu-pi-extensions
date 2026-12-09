@@ -1801,25 +1801,18 @@ const resolveDefaultProjectFromRepo = async (
   if (projects.length === 0) {
     return null;
   }
+  const folderMatch = matchProjectByName(projects, path.basename(process.cwd()));
+  if (folderMatch) {
+    return { projectId: folderMatch.id, projectName: folderMatch.name };
+  }
+
   const repoResult = await repoContextService.resolveRepository();
-
-  let candidateName: string | null = null;
-
-  if (repoResult.kind === "resolved") {
-    const targetRef = repoResult.repository.targetRef;
-    const repoName = targetRef.includes("/") ? targetRef.split("/").pop()! : targetRef;
-    candidateName = repoName;
-  }
-
-  if (!candidateName) {
-    candidateName = path.basename(process.cwd());
-  }
-
-  if (!candidateName) {
+  if (repoResult.kind !== "resolved") {
     return null;
   }
 
-  const match = matchProjectByName(projects, candidateName);
+  const repoName = path.posix.basename(repoResult.repository.targetRef);
+  const match = matchProjectByName(projects, repoName);
   return match ? { projectId: match.id, projectName: match.name } : null;
 };
 
