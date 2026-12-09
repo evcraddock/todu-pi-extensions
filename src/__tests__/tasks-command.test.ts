@@ -13,6 +13,7 @@ import {
   openSelectedTaskDetail,
   openTaskDetailHub,
   registerCommands,
+  resolveDefaultProjectFromRepo,
   resolveDefaultTaskBrowseFilterState,
   resolveRequestedTaskId,
   showTaskBrowseFilterMode,
@@ -1050,6 +1051,46 @@ describe("resolveRequestedTaskId", () => {
   });
 });
 
+describe("resolveDefaultProjectFromRepo", () => {
+  const folderProject = createProjectSummary({ id: "proj-folder", name: "drewcraddock.com" });
+  const remoteProject = createProjectSummary({ id: "proj-remote", name: "drewcraddock-website" });
+
+  const cwd = "/checkouts/drewcraddock.com";
+
+  it.each([
+    { scenario: "only the folder matches", projects: [folderProject], expected: folderProject },
+    {
+      scenario: "both names match",
+      projects: [remoteProject, folderProject],
+      expected: folderProject,
+    },
+    { scenario: "only the remote matches", projects: [remoteProject], expected: remoteProject },
+  ])("selects the expected project when $scenario", async ({ projects, expected }) => {
+    const taskService = {
+      listProjects: vi.fn().mockResolvedValue(projects),
+    } as unknown as TaskService;
+    const resolveRepository = vi.fn().mockResolvedValue({
+      kind: "resolved",
+      repository: { targetRef: "itscratic/drewcraddock-website" },
+    });
+
+    expect(
+      await resolveDefaultProjectFromRepo(taskService, {
+        cwd,
+        repoContextService: { resolveRepository },
+      })
+    ).toEqual({
+      projectId: expected.id,
+      projectName: expected.name,
+    });
+    if (expected === folderProject) {
+      expect(resolveRepository).not.toHaveBeenCalled();
+    } else {
+      expect(resolveRepository).toHaveBeenCalledWith({ repositoryPath: cwd });
+    }
+  });
+});
+
 describe("resolveDefaultTaskBrowseFilterState", () => {
   it("returns active status and high priority with a matched project", async () => {
     const project = createProjectSummary({ id: "proj-1", name: "My Project" });
@@ -1166,6 +1207,26 @@ describe("createTasksCommandHandler with default filters", () => {
       taskService,
       { statuses: ["active"], priorities: ["high"], projectId: "proj-1" },
       "Status Active • Priority High • Project Todu Pi Extensions"
+    );
+  });
+
+  it("uses the command context folder for the first browse", async () => {
+    const context = { ...createCommandContext(), cwd: "/checkouts/drewcraddock.com" };
+    const project = createProjectSummary({ name: "drewcraddock.com" });
+    const taskService = { listProjects: vi.fn().mockResolvedValue([project]) };
+    const controller = createTaskBrowseFilterController();
+    const handler = createTasksCommandHandler({
+      getTaskService: vi.fn().mockResolvedValue(taskService),
+      taskBrowseFilterController: controller,
+      loadTasks: vi.fn().mockResolvedValue({ status: "loaded", tasks: [createTaskSummary()] }),
+      showTaskBrowseView: vi.fn().mockResolvedValue({ status: "closed" }),
+    });
+
+    await handler("", context as never);
+
+    expect(controller.setState).toHaveBeenCalledWith(
+      context,
+      expect.objectContaining({ projectId: project.id, projectName: project.name })
     );
   });
 
