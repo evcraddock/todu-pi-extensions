@@ -1,6 +1,6 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { ProjectSummary, TaskDetail, TaskSummary } from "@/domain/task";
 import {
@@ -1055,7 +1055,7 @@ describe("resolveDefaultProjectFromRepo", () => {
   const folderProject = createProjectSummary({ id: "proj-folder", name: "drewcraddock.com" });
   const remoteProject = createProjectSummary({ id: "proj-remote", name: "drewcraddock-website" });
 
-  afterEach(() => vi.restoreAllMocks());
+  const cwd = "/checkouts/drewcraddock.com";
 
   it.each([
     { scenario: "only the folder matches", projects: [folderProject], expected: folderProject },
@@ -1066,7 +1066,6 @@ describe("resolveDefaultProjectFromRepo", () => {
     },
     { scenario: "only the remote matches", projects: [remoteProject], expected: remoteProject },
   ])("selects the expected project when $scenario", async ({ projects, expected }) => {
-    vi.spyOn(process, "cwd").mockReturnValue("/checkouts/drewcraddock.com");
     const taskService = {
       listProjects: vi.fn().mockResolvedValue(projects),
     } as unknown as TaskService;
@@ -1075,11 +1074,20 @@ describe("resolveDefaultProjectFromRepo", () => {
       repository: { targetRef: "itscratic/drewcraddock-website" },
     });
 
-    expect(await resolveDefaultProjectFromRepo(taskService, { resolveRepository })).toEqual({
+    expect(
+      await resolveDefaultProjectFromRepo(taskService, {
+        cwd,
+        repoContextService: { resolveRepository },
+      })
+    ).toEqual({
       projectId: expected.id,
       projectName: expected.name,
     });
-    expect(resolveRepository).toHaveBeenCalledTimes(expected === folderProject ? 0 : 1);
+    if (expected === folderProject) {
+      expect(resolveRepository).not.toHaveBeenCalled();
+    } else {
+      expect(resolveRepository).toHaveBeenCalledWith({ repositoryPath: cwd });
+    }
   });
 });
 
@@ -1199,6 +1207,26 @@ describe("createTasksCommandHandler with default filters", () => {
       taskService,
       { statuses: ["active"], priorities: ["high"], projectId: "proj-1" },
       "Status Active • Priority High • Project Todu Pi Extensions"
+    );
+  });
+
+  it("uses the command context folder for the first browse", async () => {
+    const context = { ...createCommandContext(), cwd: "/checkouts/drewcraddock.com" };
+    const project = createProjectSummary({ name: "drewcraddock.com" });
+    const taskService = { listProjects: vi.fn().mockResolvedValue([project]) };
+    const controller = createTaskBrowseFilterController();
+    const handler = createTasksCommandHandler({
+      getTaskService: vi.fn().mockResolvedValue(taskService),
+      taskBrowseFilterController: controller,
+      loadTasks: vi.fn().mockResolvedValue({ status: "loaded", tasks: [createTaskSummary()] }),
+      showTaskBrowseView: vi.fn().mockResolvedValue({ status: "closed" }),
+    });
+
+    await handler("", context as never);
+
+    expect(controller.setState).toHaveBeenCalledWith(
+      context,
+      expect.objectContaining({ projectId: project.id, projectName: project.name })
     );
   });
 

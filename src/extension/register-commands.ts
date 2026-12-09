@@ -24,7 +24,7 @@ import type { TaskService } from "../services/task-service";
 import { getDefaultToduTaskServiceRuntime } from "../services/todu/default-task-service";
 import type { TaskBrowseFilterState } from "../services/task-browse-filter-store";
 import { createTaskBrowseFilterState } from "../services/task-browse-filter-store";
-import { createRepoContextService } from "../services/repo-context";
+import { createRepoContextService, type RepoContextService } from "../services/repo-context";
 import {
   createTaskDetailActionItems,
   createTaskDetailViewModel,
@@ -169,7 +169,6 @@ const createTasksCommandHandler = (
   const getTaskBrowseFilterController = () =>
     dependencies.taskBrowseFilterController ?? getDefaultTaskBrowseFilterContextController();
   const editTaskBrowseFilters = dependencies.editTaskBrowseFilters ?? showTaskBrowseFilterMode;
-  const resolveDefaultProject = dependencies.resolveDefaultProject ?? resolveDefaultProjectFromRepo;
   const loadTasks = dependencies.loadTasks ?? loadTasksWithLoader;
   const showTaskBrowseView = dependencies.showTaskBrowseView ?? selectTaskBrowseViewAction;
   const showEmptyState = dependencies.showEmptyState ?? showEmptyTasksState;
@@ -204,7 +203,8 @@ const createTasksCommandHandler = (
       } else {
         const defaultState = await resolveDefaultTaskBrowseFilterState(
           taskService,
-          resolveDefaultProject
+          dependencies.resolveDefaultProject ??
+            ((service) => resolveDefaultProjectFromRepo(service, { cwd: ctx.cwd }))
         );
         await taskBrowseFilterController.setState(ctx, defaultState);
         mode = "view";
@@ -1795,18 +1795,21 @@ const resolveDefaultTaskBrowseFilterState = async (
 
 const resolveDefaultProjectFromRepo = async (
   taskService: TaskService,
-  repoContextService = createRepoContextService()
+  {
+    cwd,
+    repoContextService = createRepoContextService(),
+  }: { cwd: string; repoContextService?: RepoContextService }
 ): Promise<ResolveDefaultProjectResult | null> => {
   const projects = await taskService.listProjects();
   if (projects.length === 0) {
     return null;
   }
-  const folderMatch = matchProjectByName(projects, path.basename(process.cwd()));
+  const folderMatch = matchProjectByName(projects, path.basename(cwd));
   if (folderMatch) {
     return { projectId: folderMatch.id, projectName: folderMatch.name };
   }
 
-  const repoResult = await repoContextService.resolveRepository();
+  const repoResult = await repoContextService.resolveRepository({ repositoryPath: cwd });
   if (repoResult.kind !== "resolved") {
     return null;
   }
